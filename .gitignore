@@ -1,0 +1,18 @@
+# File cấu hình chứa bí mật (dùng .env.example làm mẫu)
+.env
+
+# File log
+logs/
+*.log
+
+# File build
+/api
+*.exe
+coverage.out
+
+# File upload
+uploads/
+
+# IDE
+.vscode/
+.idea/

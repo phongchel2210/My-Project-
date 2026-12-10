@@ -1,0 +1,11 @@
+# Không đưa các file này vào Docker image
+.git
+.github
+.vscode
+.idea
+.claude
+.env
+logs
+internal/logs
+*.log
+*.exe

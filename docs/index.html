@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LESSON5 API - Swagger UI</title>
+  <!-- Swagger UI được tải từ CDN, nên trình duyệt cần có mạng -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css">
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+  <script>
+    window.onload = function () {
+      window.ui = SwaggerUIBundle({
+        url: "swagger.yaml",      // file đặc tả nằm cùng thư mục /swagger/
+        dom_id: "#swagger-ui",
+        persistAuthorization: true // giữ API key sau khi tải lại trang
+      });
+    };
+  </script>
+</body>
+</html>

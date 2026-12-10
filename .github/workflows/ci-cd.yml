@@ -1,0 +1,101 @@
+# Pipeline CI/CD chạy trên GitHub Actions.
+# - CI: mỗi lần push hoặc mở Pull Request, kiểm tra format, chạy go vet và toàn bộ test.
+# - CD: khi code được đưa vào nhánh main/master, build Docker image và đẩy lên
+#   GitHub Container Registry (ghcr.io), sẵn sàng để triển khai lên server.
+name: CI/CD
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    name: Kiểm tra code và chạy test
+    runs-on: ubuntu-latest
+
+    # PostgreSQL và RabbitMQ thật, dùng cho các test tích hợp
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lesson5
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Lấy code
+        uses: actions/checkout@v5
+
+      - name: Cài Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Kiểm tra format (gofmt)
+        run: |
+          if [ -n "$(gofmt -l .)" ]; then
+            echo "Các file sau chưa được format, hãy chạy: gofmt -w ."
+            gofmt -l .
+            exit 1
+          fi
+
+      - name: Kiểm tra lỗi tiềm ẩn (go vet)
+        run: go vet ./...
+
+      - name: Chạy test (có kiểm tra race condition)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/lesson5?sslmode=disable
+          TEST_RABBITMQ_URL: amqp://guest:guest@localhost:5672/
+        run: go test -race -v ./...
+
+      - name: Build
+        run: go build -o api ./cmd/api
+
+  docker:
+    name: Build và đẩy Docker image
+    needs: test # chỉ chạy khi job test thành công
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # quyền đẩy image lên ghcr.io
+
+    steps:
+      - name: Lấy code
+        uses: actions/checkout@v5
+
+      - name: Đặt tên image (ghcr.io yêu cầu chữ thường)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Đăng nhập GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build và push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}

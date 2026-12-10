@@ -1,0 +1,411 @@
+openapi: 3.0.3
+info:
+  title: LESSON5 User API
+  version: 1.0.0
+  description: |
+    REST API quản lý người dùng, project môn "Lập trình Go".
+
+    - Mọi endpoint trong `/api/v1` cần header `X-API-Key`. Bấm nút **Authorize** để nhập key
+      (mặc định là `secret-key` nếu không cấu hình biến `API_KEY`).
+    - Mỗi khi tạo, sửa hoặc xóa người dùng, server gửi một sự kiện vào RabbitMQ.
+      Một goroutine chạy nền nhận sự kiện và ghi vào file văn bản `events.log`.
+      Xem lại các sự kiện qua `GET /api/v1/events`.
+
+tags:
+  - name: Users
+    description: Quản lý người dùng (CRUD)
+  - name: Events
+    description: Lịch sử sự kiện nhận từ message broker
+  - name: System
+    description: Kiểm tra trạng thái server
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Kiểm tra server còn hoạt động
+      security: []
+      responses:
+        "200":
+          description: Server hoạt động bình thường
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: Lấy danh sách người dùng
+      responses:
+        "200":
+          description: Danh sách người dùng (sắp xếp theo thời gian tạo)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserListResponse"
+        "400":
+          $ref: "#/components/responses/MissingApiKey"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Users]
+      summary: Tạo người dùng mới
+      description: Mật khẩu được băm bằng bcrypt trước khi lưu và không bao giờ được trả về.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: Tạo thành công
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "409":
+          $ref: "#/components/responses/EmailExists"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/users/{uuid}:
+    parameters:
+      - $ref: "#/components/parameters/UserUUID"
+    get:
+      tags: [Users]
+      summary: Lấy thông tin một người dùng
+      responses:
+        "200":
+          description: Thông tin người dùng
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+    put:
+      tags: [Users]
+      summary: Cập nhật người dùng
+      description: Gửi đầy đủ thông tin. Bỏ trống `password` thì giữ nguyên mật khẩu cũ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: Cập nhật thành công
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "409":
+          $ref: "#/components/responses/EmailExists"
+    delete:
+      tags: [Users]
+      summary: Xóa người dùng
+      responses:
+        "204":
+          description: Xóa thành công, không có nội dung trả về
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+
+  /api/v1/events:
+    get:
+      tags: [Events]
+      summary: Xem các sự kiện mới nhất
+      description: Đọc từ file văn bản `events.log` do worker ghi sau khi nhận sự kiện từ RabbitMQ.
+      parameters:
+        - name: limit
+          in: query
+          description: Số sự kiện muốn lấy
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Danh sách sự kiện, cũ trước mới sau
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    UserUUID:
+      name: uuid
+      in: path
+      required: true
+      description: UUID của người dùng
+      schema:
+        type: string
+        format: uuid
+        example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+  schemas:
+    User:
+      type: object
+      properties:
+        uuid:
+          type: string
+          format: uuid
+          example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+        name:
+          type: string
+          example: Nguyen Van A
+        email:
+          type: string
+          format: email
+          example: nguyenvana@example.com
+        age:
+          type: integer
+          example: 20
+        status:
+          type: integer
+          enum: [1, 2]
+          example: 1
+        level:
+          type: integer
+          enum: [1, 2]
+          example: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateUserRequest:
+      type: object
+      required: [name, email, age, password, status, level]
+      properties:
+        name:
+          type: string
+          example: Nguyen Van A
+        email:
+          type: string
+          format: email
+          example: nguyenvana@example.com
+        age:
+          type: integer
+          description: Phải lớn hơn 18
+          minimum: 18
+          exclusiveMinimum: true
+          example: 20
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: matkhau123
+        status:
+          type: integer
+          enum: [1, 2]
+          example: 1
+        level:
+          type: integer
+          enum: [1, 2]
+          example: 1
+
+    UpdateUserRequest:
+      type: object
+      required: [name, email, age, status, level]
+      properties:
+        name:
+          type: string
+          example: Nguyen Van B
+        email:
+          type: string
+          format: email
+          example: nguyenvanb@example.com
+        age:
+          type: integer
+          minimum: 18
+          exclusiveMinimum: true
+          example: 21
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: Không bắt buộc. Bỏ trống để giữ mật khẩu cũ.
+        status:
+          type: integer
+          enum: [1, 2]
+          example: 2
+        level:
+          type: integer
+          enum: [1, 2]
+          example: 1
+
+    UserEvent:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [user.created, user.updated, user.deleted]
+        user_uuid:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        time:
+          type: string
+          format: date-time
+
+    UserResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: "#/components/schemas/User"
+
+    UserListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+
+    EventListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserEvent"
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: user not found
+        code:
+          type: string
+          enum: [BAD_REQUEST, NOT_FOUND, CONFLICT, INTERNAL_SERVER_ERROR]
+          example: NOT_FOUND
+        detail:
+          type: string
+          description: Chi tiết lỗi gốc (chỉ có ở một số lỗi)
+
+    ValidationErrorResponse:
+      type: object
+      description: Mỗi trường sai có một thông báo lỗi riêng
+      properties:
+        error:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            email: email phải đúng định dạng là email
+            age: age phải lớn hơn 18
+
+    MiddlewareError:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Dữ liệu gửi lên không hợp lệ (sai JSON, sai UUID, sai limit) hoặc thiếu X-API-Key
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/ValidationErrorResponse"
+              - $ref: "#/components/schemas/ErrorResponse"
+              - $ref: "#/components/schemas/MiddlewareError"
+    MissingApiKey:
+      description: Thiếu header X-API-Key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/MiddlewareError"
+          example:
+            error: Missing X-API-Key
+    InvalidApiKey:
+      description: X-API-Key không đúng
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/MiddlewareError"
+          example:
+            error: Invalid API Key
+    UserNotFound:
+      description: Không tìm thấy người dùng
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: user not found
+            code: NOT_FOUND
+    EmailExists:
+      description: Email đã được dùng bởi người dùng khác
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error: email already exists
+            code: CONFLICT
+    TooManyRequests:
+      description: Gửi quá nhiều request trong thời gian ngắn
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/MiddlewareError"
